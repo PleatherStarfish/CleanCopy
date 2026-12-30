@@ -1,0 +1,18 @@
+Clean Copy for Chrome   •   Mac only
+macOS Ventura 13 or later   /   Apple silicon or Intel
+
+1. Drag Clean Copy onto the Applications folder in this window.
+2. Open Finder → Applications and double-click Clean Copy.
+3. Tick “Open Clean Copy when I log in” if you want it to start automatically. Click Start. Allow clipboard access if prompted.
+
+FIRST OPEN
+This app is locally signed and hasn't been notarized by Apple. If macOS says it can't verify the developer, only proceed if you trust the sender and expected this download. After trying to open the app, go to System Settings → Privacy & Security, scroll down to Clean Copy and click Open Anyway. Confirm when prompted. If macOS reports malware or damage, stop.
+
+TRY IT
+In Chrome, copy this entire address from the address bar without pressing Return.
+https://example.com/?utm_source=test
+Wait for the link icon in the menu bar to show a checkmark. Paste into Notes. You should see https://example.com/
+
+Clean Copy checks new clipboard items while Chrome is in front. It removes known tracking tags from web addresses, including links inside longer text locally. It doesn't store or send clipboard contents. An immediate paste may still include the original URL.
+
+Click the link icon to pause, change Open at Login or quit. To uninstall, turn off Open at Login, quit and move Clean Copy from Applications to Trash.
