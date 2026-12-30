@@ -68,3 +68,24 @@ scope.toggle(safari)
 precondition(!browsers.keys.contains { scope.allows($0,in:browsers) })
 print("Browser preferences passed. Detected:",BrowserScope.discover().values.sorted())
 precondition(BrowserScope.discover()["com.googlecode.iterm2"] == nil)
+
+func verifyRichPaste() {
+    let pb = NSPasteboard.withUniqueName()
+    defer { pb.releaseGlobally() }
+    let custom = NSPasteboard.PasteboardType("org.example.editor")
+    for tagged in [true,false] {
+        pb.clearContents()
+        let input = NSPasteboardItem()
+        let link = #"<a href="https://example.com/?utm_source=chatgpt.com&amp;id=42">Example</a>"#
+        let expected = String(repeating:link.replacingOccurrences(of:"utm_source=chatgpt.com&amp;",with:""),count:8)
+        input.setString("Example",forType:.string)
+        input.setString(tagged ? String(repeating:link,count:8) : expected,forType:.html)
+        input.setString(link,forType:custom)
+        precondition(pb.writeObjects([input]))
+        precondition(processClipboard(pb,pb.changeCount,manual:!tagged) == (tagged ? .cleaned : .normalized))
+        precondition(pb.string(forType:.html)==expected && pb.string(forType:custom)==nil)
+        precondition(processClipboard(pb,pb.changeCount,manual:true) == .unchanged)
+    }
+}
+verifyRichPaste()
+print("Verified eight hidden links and removal of stale alternate formats")
