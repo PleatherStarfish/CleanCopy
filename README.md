@@ -1,0 +1,25 @@
+# Clean Copy
+
+Clean Copy 1.2 is a macOS menu bar app that removes known tracking parameters from links copied while Google Chrome is active. It handles standalone URLs, Markdown, paragraphs and HTML links.
+
+For example, `[Read](https://example.org/page?id=42&utm_source=news#intro)` becomes `[Read](https://example.org/page?id=42#intro)`. The cleaner keeps unknown parameters and skips URLs with recognized signature fields.
+
+## Build and run
+
+Use macOS 13 or later with recent Apple Command Line Tools or Xcode and the macOS 15.4 SDK or newer. From this folder run the following commands.
+
+```sh
+bash build.sh test
+bash build.sh
+open "build/Clean Copy.app"
+```
+
+To install, quit the running copy, drag the built app into Applications and launch it there. Allow clipboard access if prompted. Use the link icon to pause, quit or enable Open at Login. A checkmark flashes after a successful edit.
+
+Run `bash build.sh dmg` to produce a universal Intel and Apple silicon disk image in `build/`. The app is ad hoc signed and has no Apple notarization. macOS may block downloaded copies.
+
+## Privacy and limitations
+
+Clean Copy checks the clipboard change counter about every 50 ms. It reads new eligible clipboard items when Chrome is frontmost and processes them locally without logging or uploading them. Tests use a private pasteboard.
+
+An immediate paste or a clipboard manager may see the original. Switching apps quickly can cause a missed change. The cleaner skips multiple items and common file, image and confidential types. When it edits an item it rewrites plain text, URL and HTML representations, which can discard other formats such as RTF. Tracking rules are defined in CleanCopy.swift.
