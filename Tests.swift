@@ -46,3 +46,25 @@ board.setString(sample,forType:.string)
 precondition(scrub(board,board.changeCount) && board.string(forType:.string)==expected)
 board.releaseGlobally()
 print("Full sample, large text, Markdown and HTML passed")
+
+let suite = "CleanCopyTests."+UUID().uuidString
+let prefs = UserDefaults(suiteName:suite)!
+defer { prefs.removePersistentDomain(forName:suite) }
+let safari = "com.apple.Safari", firefox = "org.mozilla.firefox"
+let browsers = [BrowserScope.chrome:"Chrome", safari:"Safari", firefox:"Firefox"]
+var scope = BrowserScope(prefs)
+precondition(scope.allows(BrowserScope.chrome,in:browsers) && !scope.allows(safari,in:browsers))
+scope.toggle(safari)
+scope.toggle(BrowserScope.chrome)
+precondition(scope.allows(safari,in:browsers) && !scope.allows(BrowserScope.chrome,in:browsers))
+scope.toggle(nil)
+scope = BrowserScope(prefs)
+precondition(browsers.keys.allSatisfy { scope.allows($0,in:browsers) })
+precondition(!scope.allows("com.apple.TextEdit",in:browsers))
+scope.toggle(nil)
+scope = BrowserScope(prefs)
+precondition(scope.allows(safari,in:browsers) && !scope.allows(firefox,in:browsers))
+scope.toggle(safari)
+precondition(!browsers.keys.contains { scope.allows($0,in:browsers) })
+print("Browser preferences passed. Detected:",BrowserScope.discover().values.sorted())
+precondition(BrowserScope.discover()["com.googlecode.iterm2"] == nil)

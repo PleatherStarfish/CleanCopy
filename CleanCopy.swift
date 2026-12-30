@@ -100,7 +100,91 @@ func scrub(_ board: NSPasteboard, _ version: Int) -> Bool {
     return board.writeObjects([replacement])
 }
 
-final class Monitor: NSObject, NSApplicationDelegate {
+struct BrowserScope {
+    static let chrome = "com.google.Chrome"
+    static let defaults: Set<String> = [chrome, chrome+".beta", chrome+".dev", chrome+".canary"]
+    static let known = defaults.union([
+        "com.apple.Safari", "com.apple.SafariTechnologyPreview", "org.mozilla.firefox",
+        "org.mozilla.firefoxdeveloperedition", "org.mozilla.nightly", "com.operasoftware.Opera",
+        "com.operasoftware.OperaGX", "com.microsoft.edgemac", "com.brave.Browser",
+        "company.thebrowser.Browser", "company.thebrowser.dia", "com.vivaldi.Vivaldi",
+        "org.chromium.Chromium", "org.torproject.torbrowser", "com.duckduckgo.macos.browser",
+        "com.kagi.kagimacOS", "app.zen-browser.zen", "org.mozilla.librewolf"
+    ])
+    var all: Bool
+    var selected: Set<String>
+    let preferences: UserDefaults
+
+    init(_ preferences: UserDefaults = .standard) {
+        self.preferences = preferences
+        all = preferences.bool(forKey:"allBrowsers")
+        selected = preferences.stringArray(forKey:"selectedBrowsers").map { Set($0) } ?? Self.defaults
+    }
+
+    mutating func toggle(_ id: String?) {
+        if let id = id {
+            if !selected.insert(id).inserted { selected.remove(id) }
+            preferences.set(selected.sorted(), forKey:"selectedBrowsers")
+        } else {
+            all.toggle()
+            preferences.set(all, forKey:"allBrowsers")
+        }
+    }
+
+    func allows(_ id: String, in browsers: [String:String]) -> Bool {
+        browsers[id] != nil && (all || selected.contains(id))
+    }
+
+    static func discover() -> [String:String] {
+        var names = [chrome:"Google Chrome", "com.apple.Safari":"Safari"]
+        for url in NSWorkspace.shared.urlsForApplications(toOpen: URL(string:"https://example.org/")!) {
+            guard let bundle = Bundle(url:url), let id = bundle.bundleIdentifier,
+                  names[id] == nil, !id.hasPrefix("com.parallels."), id != "com.googlecode.iterm2" else { continue }
+            // Link handlers include utilities. Require unfamiliar browsers to also open HTML files.
+            let types = bundle.infoDictionary?["CFBundleDocumentTypes"] as? [[String:Any]] ?? []
+            let html = types.contains { entry in
+                (entry["LSItemContentTypes"] as? [String] ?? []).contains("public.html") ||
+                (entry["CFBundleTypeExtensions"] as? [String] ?? []).contains("html")
+            }
+            let schemes = (bundle.infoDictionary?["CFBundleURLTypes"] as? [[String:Any]] ?? [])
+                .flatMap { $0["CFBundleURLSchemes"] as? [String] ?? [] }
+            if known.contains(id) || (html && schemes.contains("file") && schemes.contains("http") && schemes.contains("https")) {
+                names[id] = bundle.object(forInfoDictionaryKey:"CFBundleDisplayName") as? String
+                    ?? url.deletingPathExtension().lastPathComponent
+            }
+        }
+        return names
+    }
+}
+
+final class Monitor: NSObject, NSApplicationDelegate, NSMenuDelegate {
+    var scope = BrowserScope()
+    var browsers = BrowserScope.discover()
+    let browserMenu = NSMenu(title:"Browsers")
+
+    func menuNeedsUpdate(_ menu:NSMenu) {
+        browsers = BrowserScope.discover()
+        menu.removeAllItems()
+        let all = menu.addItem(withTitle:"All Browsers",action:#selector(selectBrowser(_:)),keyEquivalent:"")
+        all.target = self
+        all.state = scope.all ? .on : .off
+        menu.addItem(.separator())
+        for (id,name) in browsers.sorted(by: { $0.value.localizedStandardCompare($1.value) == .orderedAscending }) {
+            let item = menu.addItem(withTitle:name,action:#selector(selectBrowser(_:)),keyEquivalent:"")
+            item.representedObject = id
+            item.target = self
+            item.state = scope.all || scope.selected.contains(id) ? .on : .off
+            item.isEnabled = !scope.all
+        }
+    }
+
+    @objc func selectBrowser(_ item:NSMenuItem) {
+        scope.toggle(item.representedObject as? String)
+        last = board.changeCount
+        refresh()
+    }
+
+
     let board = NSPasteboard.general
     var last = 0, count = 0
     var paused = false
@@ -111,20 +195,24 @@ final class Monitor: NSObject, NSApplicationDelegate {
         last = board.changeCount
         icon = NSStatusBar.system.statusItem(withLength:NSStatusItem.variableLength)
         let menu = NSMenu()
-        menu.addItem(withTitle:"Clean Copy 1.2 · Chrome", action:nil,keyEquivalent:"")
+        menu.addItem(withTitle:"Clean Copy 1.3", action:nil,keyEquivalent:"")
         menu.addItem(summary)
+        browserMenu.delegate = self
+        browserMenu.autoenablesItems = false
+        menu.addItem(withTitle:"Browsers",action:nil,keyEquivalent:"").submenu = browserMenu
         menu.addItem(.separator())
         menu.addItem(withTitle:"Pause",action:#selector(toggle(_:)),keyEquivalent:"").target = self
         menu.addItem(withTitle:"Quit Clean Copy",action:#selector(NSApplication.terminate(_:)),keyEquivalent:"q")
         let login = NSMenuItem(title:"Open at Login",action:#selector(changeLogin(_:)),keyEquivalent:"")
         login.target = self
         login.state = SMAppService.mainApp.status == .enabled ? .on : .off
-        menu.insertItem(login,at:4)
+        let legacy = FileManager.default.fileExists(atPath:NSHomeDirectory()+"/Library/LaunchAgents/local.cleanCopy.chrome.plist")
+        if !legacy { menu.insertItem(login,at:5) }
         icon.menu = menu
-        if !UserDefaults.standard.bool(forKey:"welcomed") {
+        if !legacy && !UserDefaults.standard.bool(forKey:"welcomed") {
             let alert = NSAlert()
             alert.messageText = "Clean Copy is in your menu bar"
-            alert.informativeText = "When Chrome is active, Clean Copy reads new clipboard items and removes known tracking tags from links, including links inside text. Nothing is saved or sent. Allow clipboard access when prompted.\n\nLook for the link icon to pause or quit. A checkmark means a link was cleaned."
+            alert.informativeText = "When a selected browser is active, Clean Copy reads new clipboard items and removes known tracking tags from links, including links inside text. Chrome is selected by default. Use Browsers in the menu to change this. Clipboard contents stay on your Mac. Allow clipboard access when prompted.\n\nLook for the link icon to pause or quit. A checkmark means a link was cleaned."
             alert.showsSuppressionButton = true
             alert.suppressionButton?.title = "Open Clean Copy when I log in"
             alert.addButton(withTitle:"Start")
@@ -151,7 +239,9 @@ final class Monitor: NSObject, NSApplicationDelegate {
     }
     func refresh() {
         icon.button?.image = NSImage(systemSymbolName: paused ? "pause.circle" : "link",accessibilityDescription:"Clean Copy")
-        icon.button?.toolTip = paused ? "Clean Copy paused" : "Clean Copy 1.2 · Chrome"
+        let active = browsers.filter { scope.allows($0.key, in:browsers) }.values.sorted()
+        let label = scope.all ? "All Browsers" : active.isEmpty ? "No browsers selected" : active.joined(separator:", ")
+        icon.button?.toolTip = paused ? "Clean Copy paused" : "Clean Copy · " + label
     }
     @objc func toggle(_ sender:NSMenuItem) {
         paused.toggle()
@@ -165,7 +255,7 @@ final class Monitor: NSObject, NSApplicationDelegate {
         guard version != last else { return }
         last = version
         let id = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? ""
-        guard ["com.google.Chrome","com.google.Chrome.beta","com.google.Chrome.dev","com.google.Chrome.canary"].contains(id) else { return }
+        guard scope.allows(id, in:browsers) else { return }
         busy = true
         defer { busy = false }
         if #available(macOS 15.4, *), board.accessBehavior == .alwaysDeny { summary.title = "Clipboard access denied"; return }
