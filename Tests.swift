@@ -89,3 +89,11 @@ func verifyRichPaste() {
 }
 verifyRichPaste()
 print("Verified eight hidden links and removal of stale alternate formats")
+
+for command in [false,true] {
+    for recent in [false,true] {
+        precondition(PollPolicy.interval(enabled:false,command:command,recent:recent) == nil)
+        precondition(PollPolicy.interval(enabled:true,command:command,recent:recent) == (command || recent ? 0.020 : 0.125))
+    }
+}
+print("Polling policy checks passed")

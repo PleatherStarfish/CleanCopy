@@ -181,6 +181,13 @@ struct BrowserScope {
     }
 }
 
+struct PollPolicy {
+    static func interval(enabled:Bool, command:Bool, recent:Bool) -> TimeInterval? {
+        guard enabled else { return nil }
+        return command || recent ? 0.020 : 0.125
+    }
+}
+
 final class Monitor: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var scope = BrowserScope()
     var browsers = BrowserScope.discover()
@@ -204,7 +211,7 @@ final class Monitor: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc func selectBrowser(_ item:NSMenuItem) {
         scope.toggle(item.representedObject as? String)
-        last = board.changeCount
+        syncBrowser()
         refresh()
     }
 
@@ -219,7 +226,7 @@ final class Monitor: NSObject, NSApplicationDelegate, NSMenuDelegate {
         last = board.changeCount
         icon = NSStatusBar.system.statusItem(withLength:NSStatusItem.variableLength)
         let menu = NSMenu()
-        menu.addItem(withTitle:"Clean Copy 1.4", action:nil,keyEquivalent:"")
+        menu.addItem(withTitle:"Clean Copy 1.5", action:nil,keyEquivalent:"")
         menu.addItem(summary)
         menu.addItem(withTitle:"Clean Clipboard Now",action:#selector(cleanNow),keyEquivalent:"").target = self
         browserMenu.delegate = self
@@ -249,11 +256,61 @@ final class Monitor: NSObject, NSApplicationDelegate, NSMenuDelegate {
             last = board.changeCount
         }
         refresh()
-        let timer = Timer(timeInterval:0.02,target:self,selector:#selector(tick),userInfo:nil,repeats:true)
-        timer.tolerance = 0.003
-        RunLoop.main.add(timer,forMode:.common)
-        NSWorkspace.shared.notificationCenter.addObserver(self, selector:#selector(leavingApp(_:)),
+        let center = NSWorkspace.shared.notificationCenter
+        center.addObserver(self, selector:#selector(leavingApp(_:)),
             name:NSWorkspace.didDeactivateApplicationNotification, object:nil)
+        center.addObserver(self, selector:#selector(activated(_:)),
+            name:NSWorkspace.didActivateApplicationNotification, object:nil)
+        for event in [NSWorkspace.screensDidSleepNotification, NSWorkspace.sessionDidResignActiveNotification] {
+            center.addObserver(self, selector:#selector(suspendPolling(_:)), name:event, object:nil)
+        }
+        for event in [NSWorkspace.screensDidWakeNotification, NSWorkspace.sessionDidBecomeActiveNotification] {
+            center.addObserver(self, selector:#selector(resumePolling(_:)), name:event, object:nil)
+        }
+        syncBrowser()
+    }
+
+    private var timer: Timer?
+    private var activeBrowser: String?
+    private var fastUntil: TimeInterval = 0
+    private var suspended = Set<Notification.Name>()
+
+    @objc func suspendPolling(_ note:Notification) {
+        suspended.insert(note.name)
+        syncBrowser()
+    }
+    @objc func resumePolling(_ note:Notification) {
+        suspended.remove(note.name == NSWorkspace.screensDidWakeNotification
+            ? NSWorkspace.screensDidSleepNotification : NSWorkspace.sessionDidResignActiveNotification)
+        syncBrowser()
+    }
+    @objc func activated(_ note:Notification) {
+        syncBrowser()
+    }
+    func syncBrowser() {
+        let id = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? ""
+        let enabled = !paused && suspended.isEmpty && scope.allows(id,in:browsers)
+        if enabled && activeBrowser != id {
+            // Ignore items copied in another app while polling was stopped.
+            last = board.changeCount
+        }
+        activeBrowser = enabled ? id : nil
+        fastUntil = 0
+        schedule()
+    }
+    private func schedule() {
+        let enabled = activeBrowser != nil
+        let delay = PollPolicy.interval(enabled:enabled,
+            command:enabled && NSEvent.modifierFlags.contains(.command),
+            recent:fastUntil > ProcessInfo.processInfo.systemUptime)
+        guard timer?.timeInterval != delay else { return }
+        timer?.invalidate()
+        timer = nil
+        guard let delay = delay else { return }
+        let next = Timer(timeInterval:delay,target:self,selector:#selector(tick),userInfo:nil,repeats:true)
+        next.tolerance = delay * 0.10
+        RunLoop.main.add(next,forMode:.common)
+        timer = next
     }
     @objc func changeLogin(_ item:NSMenuItem) {
         let service = SMAppService.mainApp
@@ -272,14 +329,16 @@ final class Monitor: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     @objc func toggle(_ sender:NSMenuItem) {
         paused.toggle()
-        last = board.changeCount
+        syncBrowser()
         sender.title = paused ? "Resume" : "Pause"
         refresh()
     }
     @objc func leavingApp(_ note:Notification) {
         guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
-              let id = app.bundleIdentifier, scope.allows(id,in:browsers) else { return }
-        checkChange(id)
+              let id = app.bundleIdentifier, id == activeBrowser else { return }
+        activeBrowser = nil
+        schedule()
+        checkChange(id,version:board.changeCount)
     }
 
     @objc func cleanNow() {
@@ -309,13 +368,18 @@ final class Monitor: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc func tick() {
-        guard !paused, !busy, board.changeCount != last else { return }
-        checkChange(NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "")
+        guard !paused, !busy, let id = activeBrowser else { return }
+        let version = board.changeCount
+        if version != last {
+            guard NSWorkspace.shared.frontmostApplication?.bundleIdentifier == id else { return }
+            fastUntil = ProcessInfo.processInfo.systemUptime + 0.30
+            checkChange(id,version:version)
+        }
+        schedule()
     }
 
-    func checkChange(_ id:String) {
+    func checkChange(_ id:String, version:Int) {
         guard !paused, !busy else { return }
-        let version = board.changeCount
         guard version != last else { return }
         last = version
         guard scope.allows(id, in:browsers) else { return }

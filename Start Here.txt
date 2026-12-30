@@ -1,4 +1,4 @@
-Clean Copy 1.4   •   Mac only
+Clean Copy 1.5   •   Mac only
 macOS Ventura 13 or later   /   Apple silicon or Intel
 
 1. Drag Clean Copy onto the Applications folder in this window.

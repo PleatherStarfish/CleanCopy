@@ -1,6 +1,6 @@
 # Clean Copy
 
-Clean Copy 1.4 is a macOS menu bar app that removes known tracking parameters from links copied while a selected browser is active. It handles standalone URLs, Markdown, paragraphs and HTML links.
+Clean Copy 1.5 is a macOS menu bar app that removes known tracking parameters from links copied while a selected browser is active. It handles standalone URLs, Markdown, paragraphs and HTML links.
 
 For example, `[Read](https://example.org/page?id=42&utm_source=news#intro)` becomes `[Read](https://example.org/page?id=42#intro)`. The cleaner keeps unknown parameters and skips URLs with recognized signature fields.
 
@@ -26,7 +26,7 @@ Run `bash build.sh dmg` to produce a universal Intel and Apple silicon disk imag
 
 ## Privacy and limitations
 
-Clean Copy checks the clipboard change counter about every 20 ms. It reads new eligible clipboard items when a selected browser is frontmost and processes them locally without logging or uploading them. Tests use a private pasteboard.
+Clean Copy stops polling outside selected browsers, while paused and when the display sleeps. In a selected browser it checks every 125 ms, switching to 20 ms when it detects Command held or a recent clipboard change. It also checks once when leaving a selected browser. It reads new eligible clipboard items when a selected browser is frontmost and processes them locally without logging or uploading them. Tests use a private pasteboard.
 
 An immediate paste or a clipboard manager may see the original. Switching apps quickly can cause a missed change. The cleaner skips multiple items and common file, image and confidential types. When it edits an item it rewrites plain text, URL and HTML representations, which can discard other formats such as RTF. Tracking rules are defined in CleanCopy.swift.
 
